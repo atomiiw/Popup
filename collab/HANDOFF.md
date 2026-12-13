@@ -10,6 +10,8 @@
 
 **2026-11-20 15:45: NOT released — the ChatGPT popup jump after a send is open (docs/TODO-2026H2.md "OPEN — ChatGPT: the popup jumps"); user: fix another day, don't release yet. main = f789649's code + glue diagnostics (#jr-poslog only).**
 
+**2026-12-13: 1.3.2 zipped = `dist/popup-1.3.2.zip` (sha256 111ef17a…, 32 files) for the user to upload — replaces popup-1.3.1.zip in dist/. Since 1.3.1: a half-typed draft in the site's box comes back with its lists after a Popup send, no more "Couldn't get a response" with a draft in the box, claude.ai blank under the input box (1de128e). Live NT30–NT33 on old Chrome. Codex is now reached with `codex queue` (PROTOCOL); ChatGPT test chat is 6b1f0cde. Open: docs/REPORTS.md R37 (uncommitted user notes, 11-24).**
+
 **2026-11-22 21:50: 1.3.1 (Claude Code images in popups, fdb2996) = commit 28c3d15, `dist/popup-1.3.1.zip` (sha256 dcfc0ed9…), submitted to the store by Codex (NT29) — pending review, auto-publish on approval; 1.3.0 is public. NT29: Beta + main Chrome × claude.ai + Claude Code PASS (screenshots collab/evidence/NT29/). Next version: content.js:166 mouseup `e.target.closest` on a non-element target (2 errors on the extensions page); the store description still only talks about ChatGPT.**
 
 **2026-11-21 21:30: 1.3.0 (the three-site release: ChatGPT, Claude, DeepSeek) = commit eda4c3a, `dist/popup-1.3.0.zip` (sha256 98f8aa76…), uploaded to the Chrome Web Store by the user — pending review. Store had 1.2.15 public before.**
