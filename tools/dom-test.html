@@ -2422,25 +2422,29 @@ asyncChecks.push(new Promise(function (done) { setTimeout(function () {
   }, 50);
 }, 24850); })); // (its own time: one popup is live at a time)
 
+// A Popup send into a site's box of its own (a form with a send button that takes the text): next(report, sent, after)
+var DRAFT_MSG = "Regarding this part of your response: a Popup question that is long enough";
+function draftBare(t) { return (t || "").replace(/\s+/g, ""); }
+function draftRun(html, read, clear, next, setup) {
+  var form = document.createElement("form");
+  form.innerHTML = html + '<button type="button" data-testid="send-button">send</button>';
+  document.body.appendChild(form);
+  var box = form.firstChild, sent = null;
+  if (setup) setup(box);
+  form.querySelector("button").addEventListener("click", function () { sent = read(box); clear(box); });
+  var realComposer = JR.site.composer; // (the site's box: here this one — the page has other editable boxes)
+  JR.site.composer = function () { return box; };
+  JR.injectAndSend(DRAFT_MSG, function (r) {
+    setTimeout(function () { var after = read(box); form.remove(); JR.site.composer = realComposer; next(r, sent, after); }, 20);
+  });
+}
+
 // TODO 4e (user, 2026-11-19): a half-typed message in the site's box is never sent with a Popup question, and is back
 // in the box after the send — an editable box (ChatGPT, claude.ai) and a textarea (DeepSeek)
 asyncChecks.push(new Promise(function (done) { setTimeout(function () {
-  var bare = function (t) { return (t || "").replace(/\s+/g, ""); };
-  var realRaf = window.requestAnimationFrame; // (no frames here at this point: the send would wait for good)
+  var bare = draftBare, msg = DRAFT_MSG, run = draftRun;
+  var realRaf = window.requestAnimationFrame;
   window.requestAnimationFrame = function (cb) { return setTimeout(cb, 16); };
-  var msg = "Regarding this part of your response: a Popup question that is long enough";
-  function run(html, read, clear, next) {
-    var form = document.createElement("form");
-    form.innerHTML = html + '<button type="button" data-testid="send-button">send</button>';
-    document.body.appendChild(form);
-    var box = form.firstChild, sent = null;
-    form.querySelector("button").addEventListener("click", function () { sent = read(box); clear(box); });
-    var realComposer = JR.site.composer; // (the site's box: here this one — the page has other editable boxes)
-    JR.site.composer = function () { return box; };
-    JR.injectAndSend(msg, function (r) {
-      setTimeout(function () { var after = read(box); form.remove(); JR.site.composer = realComposer; next(r, sent, after); }, 20);
-    });
-  }
   run('<div contenteditable="true" class="ProseMirror" data-composer-markdown=""><p>my draft</p><p>line two</p></div>',
     function (b) { return b.innerText; }, function (b) { b.innerHTML = ""; },
     function (r1, sent1, after1) {
@@ -2466,6 +2470,107 @@ asyncChecks.push(new Promise(function (done) { setTimeout(function () {
         });
     });
 }, 24900); })); // (its own time: it needs the keyboard focus)
+
+// user 12-13: the draft's lists come back, the question goes once and plain (its own time: after every other slot —
+// the chain stubs requestAnimationFrame)
+asyncChecks.push(new Promise(function (done) { setTimeout(function () {
+  var bare = draftBare, msg = DRAFT_MSG, run = draftRun;
+  var realRaf = window.requestAnimationFrame;
+  window.requestAnimationFrame = function (cb) { return setTimeout(cb, 16); };
+                  // user 12-13 (Claude Code): a numbered / bulleted draft came back as plain lines, and doubled on later
+  // sends — put back as a paste of its own markup (the editor, like ProseMirror, takes the HTML)
+  run('<div contenteditable="true" class="ProseMirror"><ol><li><p>one</p></li><li><p>two</p></li></ol><ul><li><p>dot</p></li></ul></div>',
+    function (b) { return b.innerHTML; }, function (b) { b.innerHTML = ""; },
+    function (r5, sent5, after5) {
+      check("a numbered / bulleted draft is back with its lists, once (editable box)",
+        r5.ok && bare(sent5.replace(/<[^>]+>/g, "")) === bare(msg) && /<ol><li><p>one<\/p><\/li><li><p>two<\/p><\/li><\/ol><ul><li><p>dot<\/p><\/li><\/ul>/.test(after5)
+          && after5.split("one").length === 2, JSON.stringify([r5, sent5, after5]));
+      // user 12-13 (claude.ai): the editor takes the text and puts it in a moment later; an emptied list stays a
+      // list — the question went out twice, as "1. …", and the popup said "Couldn't get a response"
+      run('<div contenteditable="true" class="ProseMirror"><ol><li><p>one</p></li></ol></div>',
+        function (b) { return b.innerHTML; }, function (b) { b.innerHTML = ""; },
+        function (r6, sent6, after6) {
+          var text6 = sent6.replace(/<[^>]+>/g, "");
+          check("an editor that puts the text in later, a list left after clearing: the question goes once, as plain lines",
+            r6.ok && bare(text6) === bare(msg) && !/<li/.test(sent6) && /<ol><li><p>one<\/p><\/li><\/ol>/.test(after6),
+            JSON.stringify([r6, sent6, after6]));
+          // user 12-13 (ChatGPT, a draft starting with a list): the plain delete left the text — Popup gave up
+          // ("Couldn't get a response") and its Backspaces un-numbered the user's first line
+          run('<div contenteditable="true" class="ProseMirror"><ol><li><p>first</p></li><li><p>second</p></li></ol></div>',
+            function (b) { return b.innerHTML; }, function (b) { b.innerHTML = ""; },
+            function (r7, sent7, after7) {
+              check("a box only its own keys clear: the question goes, the list draft is back whole",
+                r7.ok && bare(sent7.replace(/<[^>]+>/g, "")) === bare(msg) && /<ol><li><p>first<\/p><\/li><li><p>second<\/p><\/li><\/ol>/.test(after7),
+                JSON.stringify([r7, sent7, after7]));
+              // review 12-13: a send right after another (a queued one after a failure, a resend) while the draft's
+              // paste is still landing — the draft went out with the second question
+              var form = document.createElement("form"), sends = [];
+              form.innerHTML = '<div contenteditable="true" class="ProseMirror"><ol><li><p>one</p></li></ol></div><button type="button" data-testid="send-button">send</button>';
+              document.body.appendChild(form);
+              var bx = form.firstChild, realComposer = JR.site.composer;
+              JR.site.composer = function () { return bx; };
+              form.querySelector("button").addEventListener("click", function () { sends.push(bx.textContent); bx.innerHTML = ""; });
+              bx.addEventListener("beforeinput", function (e) {
+                if (e.inputType !== "insertText") return;
+                e.preventDefault(); setTimeout(function () { bx.innerHTML = "<p>" + e.data + "</p>"; });
+              });
+              bx.addEventListener("paste", function (e) {
+                var h = e.clipboardData.getData("text/html");
+                if (h) { e.preventDefault(); setTimeout(function () { bx.innerHTML = h; }); }
+              });
+              JR.injectAndSend(msg, function (ra) {
+                JR.injectAndSend(msg, function (rb) {
+                  setTimeout(function () {
+                    var after8 = bx.innerHTML; form.remove(); JR.site.composer = realComposer;
+                    check("two sends in a row while the draft lands: each sends only the question, the draft is back once",
+                      ra.ok && rb.ok && sends.length === 2 && sends.every(function (t) { return bare(t) === bare(msg); })
+                        && after8 === "<ol><li><p>one</p></li></ol>", JSON.stringify([ra, rb, sends, after8]));
+                    window.requestAnimationFrame = realRaf;
+                    done();
+                  }, 400);
+                });
+              });
+            }, function (b) {
+              var all = false;
+              var kept = b.innerHTML; // (a plain delete doesn't take: the editor draws its document back)
+              b.addEventListener("input", function (e) { if (/^delete/.test(e.inputType)) b.innerHTML = kept; });
+              b.addEventListener("keydown", function (e) {
+                if (e.key === "a" && (e.metaKey || e.ctrlKey)) { all = true; e.preventDefault(); return; }
+                if (e.key !== "Backspace") return;
+                e.preventDefault();
+                if (all) { b.innerHTML = kept = "<p><br></p>"; all = false; return; }
+                var li = b.querySelector("li"); // (at the start of the first item: lifted out of the list)
+                if (li) { var p = li.querySelector("p"); li.remove(); b.insertBefore(p, b.firstChild); kept = b.innerHTML; }
+              });
+              b.addEventListener("paste", function (e) {
+                var h = e.clipboardData.getData("text/html");
+                if (h) { e.preventDefault(); b.innerHTML = kept = h; }
+              });
+              b.addEventListener("beforeinput", function (e) {
+                if (e.inputType === "insertText") { e.preventDefault(); b.innerHTML = kept = "<p>" + e.data + "</p>"; }
+              });
+            });
+        }, function (b) {
+          b.addEventListener("beforeinput", function (e) {
+            if (e.inputType !== "insertText") return;
+            e.preventDefault();
+            setTimeout(function () { b.innerHTML = (b.querySelector("li") ? "<ol><li><p>" : "<p>") + e.data + (b.querySelector("li") ? "</p></li></ol>" : "</p>"); }, 50); // (after the send button is on — review 12-13)
+          });
+          b.addEventListener("keydown", function (e) {
+            if (e.key === "Backspace" && !b.textContent.trim() && b.querySelector("li")) b.innerHTML = "<p><br></p>";
+          });
+          b.addEventListener("paste", function (e) {
+            var h = e.clipboardData.getData("text/html");
+            if (h) { e.preventDefault(); setTimeout(function () { b.innerHTML = h; }); }
+          });
+        });
+    }, function (b) {
+      b.addEventListener("paste", function (e) {
+        var h = e.clipboardData.getData("text/html");
+        if (h) { e.preventDefault(); setTimeout(function () { b.innerHTML = h; }); } // (claude.ai: a moment later)
+      });
+    });
+}, 31000); }));
 
 // candidate 1: a finished popup whose original is on the page shows its copy at once — no "Loading…" in between
 (function () {

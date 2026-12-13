@@ -31,10 +31,11 @@
 
 ## 角色
 - **commander**：Claude Code 会话。调研、设计、写代码和测试、写任务说明、验收 operator 的证据、改文档、推送。
-- **operator**：Codex 桌面 app 里名为 `operator` 的会话（旧 Mac 上 id `01a18502-a2c1-7b30-9ab2-94531782c571`；新电脑新建一个同名会话即可）。负责一切真实浏览器操作：在用户已登录的 Chrome 里用 ChatGPT-for-Chrome 扩展读 DOM、点击、键盘、写剪贴板、拖拽、截图。**不能**在页面里执行 JS、不能 fetch、不能打开 chrome:// 页面（重载扩展由用户做）。
+- **operator**：Codex 桌面 app 里名为 `operator` 的会话（旧 Mac 上 id `01a18502-a2c1-7b30-9ab2-94531782c571`；新电脑新建一个同名会话即可）。负责一切真实浏览器操作：在用户已登录的 Chrome 里用 ChatGPT-for-Chrome 扩展读 DOM、点击、键盘、写剪贴板、拖拽、截图。**不能**在页面里执行 JS、不能 fetch。用 Computer Use 时可以打开 chrome://extensions 重载 Popup（用户 11-17：重载和验证都由 Codex 做，不找用户）。
 - **用户**：最终决定方。重载扩展、批消息、批推送、上传商店。
 
 ## 通道
+- **2026-12-13 起（新电脑，Codex 在 ChatGPT.app 里）**：`codex_steer.py` 的 IPC 已不存在。改用 `codex queue --thread <operator 的 id> --message "…"`，只在 operator 空闲时发（空闲时它马上开始；忙时会排队）。下面的 steer 说明仅作历史参考。
 - **commander → operator（插话，首选）**：`python3 tools/codex_steer.py operator "新任务 Tn：读 collab/evidence/formats/Tn-brief.md 并照做，完成后用 board_post 回报。"`
   - 经桌面 app 自己的 IPC（`~/.codex/ipc/ipc.sock`，`thread-follower-steer-turn`）直接插进 operator 正在跑的这一轮；输出 `STEERED into the running turn …`。
   - operator 空闲时自动改用 `thread-follower-start-turn`（同一 IPC，版本 2）直接开新一轮，输出 `STARTED a new turn …`，桌面 app 里马上看得到。

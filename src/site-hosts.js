@@ -45,7 +45,9 @@ var JR_HOST = (function () {
                row + ":has(" + code + "), " + row + ":has(+ " + row + " " + code + ")";
       },
       // Never display:none: rocksteady skips 0×0 rows and keeps their old height → blank screens while scrolling (C2)
-      decl: "height: 0 !important; min-height: 0 !important; overflow: hidden !important; pointer-events: none !important;",
+      // contain: its sr-only spans (position: absolute) escaped the clip and stretched the chat — the box floated
+      // ~180 px above the screen's bottom (user 12-13)
+      decl: "height: 0 !important; min-height: 0 !important; overflow: hidden !important; pointer-events: none !important; contain: paint !important;",
     },
   };
   var h = location.hostname;

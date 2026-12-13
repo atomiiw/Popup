@@ -44,7 +44,7 @@ for t in dom-test dom-test-deepseek dom-test-claude scroll-guard-test net-tap-pa
   res=""
   for try in 1 2 3; do
     dom=$("$CHROME" --headless=new --user-data-dir="$(mktemp -d)" --allow-file-access-from-files \
-      --virtual-time-budget=30000 --dump-dom "file://$PWD/tools/$t.html" 2>/dev/null)
+      --virtual-time-budget=36000 --dump-dom "file://$PWD/tools/$t.html" 2>/dev/null)
     title=$(echo "$dom" | grep -o '<title>[A-Z]*</title>' | sed 's/<[^>]*>//g')
     if [ "$title" = PASS ]; then res=PASS; break; fi
     if [ "$title" = FAIL ]; then res="FAIL: $(echo "$dom" | sed -n '/<pre id="out">/,/<\/pre>/p' | grep -E 'FAIL' | head -3 | tr '\n' ' ')"; break; fi

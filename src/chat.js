@@ -154,12 +154,27 @@
     if (!composer) return;
     removeComposerAttachments(composer, files);
     composer.focus({ preventScroll: true });
-    try {
-      document.execCommand("selectAll", false, null);
-      document.execCommand("delete", false, null);
-    } catch (e) { /* ignore */ }
+    var had = JR.site.composerText(composer).trim();
+    // an editor first by its own keys (Select all, Backspace): a plain DOM delete of a draft starting with a list
+    // left ChatGPT's editor out of step — the text came back, Popup gave up (live 12-13)
+    function key(k, code, kc, mod) {
+      composer.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: code, keyCode: kc, bubbles: true, cancelable: true,
+        metaKey: !!mod && /Mac/.test(navigator.platform), ctrlKey: !!mod && !/Mac/.test(navigator.platform) }));
+    }
+    if (composer.tagName !== "TEXTAREA" && JR.site.composerText(composer).trim()) key("a", "KeyA", 65, true), key("Backspace", "Backspace", 8);
+    if (JR.site.composerText(composer).trim()) {
+      try {
+        document.execCommand("selectAll", false, null);
+        document.execCommand("delete", false, null);
+      } catch (e) { /* ignore */ }
+    }
     if (JR.site.composerText(composer).trim()) {
       composer.dispatchEvent(new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true }));
+    }
+    // an emptied list / quote / heading stays as one (claude.ai, live 12-13): the question went out as "1. …" — the
+    // editor's own Backspace turns it back into a plain line (only once empty: on text it un-numbers the user's line)
+    for (var i = 0; had && i < 4 && !JR.site.composerText(composer).trim() && composer.querySelector("li, blockquote, h1, h2, h3, h4, h5, h6, pre"); i++) {
+      key("Backspace", "Backspace", 8);
     }
     composer.blur();
   }
@@ -294,10 +309,13 @@
 
     // Strategy 1: ProseMirror beforeinput event (modern ProseMirror input handling)
     try {
-      composer.dispatchEvent(new InputEvent("beforeinput", {
+      var ev = new InputEvent("beforeinput", {
         inputType: "insertText", data: message, bubbles: true, cancelable: true, composed: true,
-      }));
-      if (landed()) return true;
+      });
+      composer.dispatchEvent(ev);
+      // taken: claude.ai's lands a moment later (live 12-13) — a second strategy now sent the text twice. The send
+      // waits for it (trySend: the send button comes with the text; none → "insert")
+      if (landed() || ev.defaultPrevented) return true;
     } catch (e) { /* ignore */ }
 
     // Strategy 2: execCommand insertText
@@ -320,18 +338,48 @@
   var lastDraft = "", lastHadAside = false; // lastHadAside: the last send had the user's files set aside
   // between Popup's text going into the box and the send button pressed: Popup's own text in the box is no refusal
   var submitting = false;
+  // a draft paste the editor took is landing (claude.ai: a moment later): a send started now would read an empty box,
+  // and the draft would land next to its question (review 12-13: a queued send right after a failed one, a resend)
+  var draftLanding = false;
   // a tab in the background runs no animation frames (peer audit A2: a queued send there never pressed send; the
   // refusal check saw it in the box, cleared it, sent again — "Couldn't get a response")
   function nextFrame(cb) { return document.hidden ? setTimeout(cb, 16) : requestAnimationFrame(cb); }
+  // { text, html } — html: an editable box's own markup (lists, bold…), put back as a paste so the editor keeps its
+  // format (user 12-13: numbering and bullets were lost; typed back as plain lines, ProseMirror doubled them)
   function readDraft(composer) {
     var t = composer.tagName === "TEXTAREA" ? composer.value : composer.innerText || ""; // (innerText: its line breaks)
-    return t.trim() ? t.replace(/\n+$/, "") : "";
+    if (!t.trim()) return "";
+    return { text: t.replace(/\n+$/, ""), html: composer.tagName === "TEXTAREA" ? "" : composer.innerHTML };
   }
   function putDraftBack(composer, draft) {
-    if (!composer || !draft || bare(JR.site.composerText(composer)) === bare(draft)) return;
+    if (!composer || !draft || bare(JR.site.composerText(composer)) === bare(draft.text)) return;
     if (bare(JR.site.composerText(composer))) clearComposer(composer, []);
     composer.focus({ preventScroll: true });
-    insertIntoComposer(composer, draft);
+    if (draft.html && draft.text.length <= 2000) { // (a long paste becomes a "Pasted text" file on claude.ai: typed)
+      var dt = new DataTransfer();
+      dt.setData("text/html", draft.html);
+      dt.setData("text/plain", draft.text);
+      var own = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
+      own._jrOwn = true;
+      composer.dispatchEvent(own);
+      // the editor took it: claude.ai's lands a moment later (live 12-13) — typing it now as well would double it
+      if (own.defaultPrevented) {
+        composer.blur();
+        draftLanding = true;
+        setTimeout(function () {
+          draftLanding = false;
+          if (!bare(JR.site.composerText(composer))) typeDraft(composer, draft);
+        }, 600);
+        return;
+      }
+    }
+    typeDraft(composer, draft);
+  }
+  function typeDraft(composer, draft) {
+    if (bare(JR.site.composerText(composer)) === bare(draft.text)) return;
+    if (bare(JR.site.composerText(composer))) clearComposer(composer, []);
+    composer.focus({ preventScroll: true });
+    insertIntoComposer(composer, draft.text);
     composer.blur();
   }
 
@@ -352,6 +400,7 @@
    */
   JR.injectAndSend = function (message, onDone) {
     onDone = onDone || function () {};
+    if (draftLanding) { setTimeout(function () { JR.injectAndSend(message, onDone); }, 100); return; }
     var chatInput = JR.site.composer();
     if (!chatInput) {
       onDone(report(false, "composer", JR.site.label + "'s input box was not found"));
@@ -443,7 +492,9 @@
     var attempts = 0;
     function trySend() {
       var sendBtn = JR.site.sendButton(chatInput);
-      if (sendBtn && !sendBtn.disabled) {
+      // (the question in the box first: an editor that took it puts it in a moment later — with Popup's files the
+      // button is on before that, and the files went alone — review 12-13)
+      if (sendBtn && !sendBtn.disabled && bare(JR.site.composerText(chatInput)).indexOf(probe) !== -1) {
         if (scrollParent) scrollParent.scrollTop = savedScrollTop;
         sendBtn.click();
         afterSubmit("send button");
@@ -452,6 +503,15 @@
       attempts++;
       if (attempts < 12) {
         setTimeout(trySend, 150);
+        return;
+      }
+      if (bare(JR.site.composerText(chatInput)).indexOf(probe) === -1) { // (taken by the editor but never landed)
+        submitting = false;
+        clearComposer(chatInput, []);
+        putDraftBack(chatInput, draft);
+        unhideComposer();
+        handBackFiles();
+        onDone(report(false, "insert", "the text did not appear in " + JR.site.label + "'s input box"));
         return;
       }
       // No usable send button (renamed / localized): try Enter, then form submit.
