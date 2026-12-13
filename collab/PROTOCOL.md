@@ -26,7 +26,7 @@
 - **动手的是 Codex `operator`**：用 Computer Use 在**用户自己的 Chrome** 里操作（真实鼠标键盘，从未被识别），节奏像真人。用 `tools/codex_steer.py operator "…"` 发任务（空闲时直接开新一轮，不排队），它用 `board_post.py` 回报，commander 用 Monitor 盯 `collab/BOARD.md`。
 - **观测的是 commander**：Chrome 菜单 View → Developer → Allow JavaScript from Apple Events 已开；`tools/observe.sh <对话id前缀> "<句子>"` 在页面里装只读观测（发送录制器、逐帧快照、错误/console.error、后端 fetch），operator 发送后 `python3 tools/send-report.py <对话id前缀> <目录>` 读回并打印 SMOOTHNESS / scrollTop 变化 / 锁纠正 / 逐帧快照。录制器在绘制之后取样（量的是用户看到的画面）。
 - Chrome 窗口被别的应用完全挡住时不绘制页面（Computer Use 截图全白、rAF 停）：先把 Chrome 调到前台（`osascript -e 'tell application "Google Chrome" to activate'`）。
-- 测试对话：「介绍光合作用完整过程」6afbb274。发消息：用户批准不限条数，只在测试对话里发。
+- 测试对话（2026-12-13 起）：ChatGPT「介绍渗透作用」`chatgpt.com/c/6b1f0cde-1a70-83ea-922a-77ce1ca3b4a0`，普通长度。不再用「介绍光合作用完整过程」6afbb274：它的回答一两万 px 高，ChatGPT 发送时重排整个列表、阅读位置被挪走（G2，用户认定是 ChatGPT 自身行为），测出来的跳动不代表普通对话。发消息：用户批准不限条数，只在测试对话里发。
 - Claude 会话 operator / operator2（用过 CDP）暂停，需要并行时再请用户决定。
 
 ## 角色
